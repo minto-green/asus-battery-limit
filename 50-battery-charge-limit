@@ -1,0 +1,6 @@
+#!/bin/sh
+# Re-apply the ASUS battery charge limit after resuming from sleep.
+case "$1" in
+  post) /usr/local/bin/battery-charge-limit apply ;;
+esac
+exit 0

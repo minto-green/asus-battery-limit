@@ -1,0 +1,55 @@
+#!/bin/bash
+# User-facing wrapper for the ASUS battery charge limit.
+# Reads the current limit without sudo; writes through the NOPASSWD helper.
+set -euo pipefail
+
+helper=/usr/local/bin/battery-charge-limit
+quiet=0
+
+while (($#)); do
+  case "$1" in
+    -q | --quiet)
+      quiet=1
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+
+threshold() {
+  cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n 1
+}
+
+send() {
+  omarchy-notification-send --app-name "Battery" -g 󰂀 -t 2500 "Charge limit" "$1" >/dev/null 2>&1 || true
+}
+
+notify() {
+  (( quiet )) && return 0
+  send "$1"
+}
+
+apply() {
+  local value=$1
+  if ! sudo -n "$helper" "$value" >/dev/null 2>&1; then
+    send "Could not set ${value}% — run the installer again"
+    exit 1
+  fi
+  notify "Holding at ${value}%"
+}
+
+case "${1:-status}" in
+  status) threshold ;;
+  next)
+    case "$(threshold)" in
+      100) apply 80 ;;
+      80) apply 60 ;;
+      *) apply 100 ;;
+    esac
+    ;;
+  60 | 80 | 100) apply "$1" ;;
+  *)
+    echo "usage: battery-limit [status|next|60|80|100]" >&2
+    exit 2
+    ;;
+esac

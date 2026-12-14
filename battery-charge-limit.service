@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply saved ASUS battery charge limit
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/battery-charge-limit apply
+
+[Install]
+WantedBy=multi-user.target

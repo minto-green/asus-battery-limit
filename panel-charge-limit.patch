@@ -1,0 +1,131 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -83,6 +83,16 @@
+     return Model.batteryFraction(d)
+   }
+ 
++  // End-of-charge limit exposed by the firmware (60/80/100 on ASUS TUF).
++  // Read straight from sysfs: UPower can lag behind or report stale values.
++  property int chargeLimit: 0
++
++  readonly property var chargeLimitOptions: [
++    { value: 60, label: "60%", icon: "󰁾" },
++    { value: 80, label: "80%", icon: "󰂀" },
++    { value: 100, label: "100%", icon: "󰂅" }
++  ]
++
+   readonly property bool charging: {
+     var d = UPower.displayDevice
+     return d && d.isPresent && !UPower.onBattery && !root.batteryFlowIdle
+@@ -133,12 +143,17 @@
+     return modeLabel()
+   }
+ 
++  function updateChargeLimit(raw) {
++    root.chargeLimit = parseInt(String(raw).trim(), 10) || 0
++  }
++
+   function refresh() {
+     if (!batteryPresent) return
+ 
+     if (!batteryProc.running) batteryProc.running = true
+     if (!profilesProc.running) profilesProc.running = true
+     if (!systemProc.running) systemProc.running = true
++    if (!chargeLimitReadProc.running) chargeLimitReadProc.running = true
+   }
+ 
+   function updateKeyValue(raw, targetName) {
+@@ -170,6 +185,12 @@
+     actionProc.running = true
+   }
+ 
++  function setChargeLimit(value) {
++    if (chargeLimitProc.running || root.chargeLimit === value) return
++    chargeLimitProc.command = ["bash", "-lc", "battery-limit --quiet " + value]
++    chargeLimitProc.running = true
++  }
++
+   function togglePercentage() {
+     root.settings = Object.assign({}, root.settings, { showPercentage: !root.showPercentage })
+     if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+@@ -229,6 +250,17 @@
+     onExited: root.refresh()
+   }
+ 
++  Process {
++    id: chargeLimitProc
++    onExited: root.refresh()
++  }
++
++  Process {
++    id: chargeLimitReadProc
++    command: ["bash", "-lc", "cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n 1"]
++    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateChargeLimit(text) }
++  }
++
+   Timer { interval: 5000; running: root.opened; repeat: true; onTriggered: root.refresh() }
+ 
+   // Rotate the status phrase while the panel is open and we're in a
+@@ -443,7 +475,7 @@
+             spacing: Style.spacing.labelGap
+             InfoPair {
+               label: root.chargeThresholdActive ? "Charge limit" : (root.discharging ? "Time left" : "Time to full")
+-              value: root.chargeThresholdActive ? (root.batteryInfo.threshold || "-") : (root.batteryFlowIdle ? "-" : (root.batteryInfo.time || "—"))
++              value: root.chargeThresholdActive ? (root.chargeLimit > 0 ? root.chargeLimit + "%" : (root.batteryInfo.threshold || "-")) : (root.batteryFlowIdle ? "-" : (root.batteryInfo.time || "—"))
+             }
+             InfoPair {
+               label: root.chargeThresholdActive ? "Battery state" : (root.discharging ? "Discharging" : "Charging")
+@@ -451,6 +483,53 @@
+             }
+           }
+         }
++
++        // ---------- Charge limit ----------
++        // Only shown when the firmware exposes an end-of-charge threshold.
++        PanelSeparator {
++          foreground: root.bar.foreground
++          visible: root.chargeLimit > 0
++        }
++
++        Column {
++          width: parent.width
++          spacing: Style.space(10)
++          visible: root.chargeLimit > 0
++
++          PanelSectionHeader {
++            text: "CHARGE LIMIT"
++            foreground: root.bar.foreground
++            fontFamily: root.bar.fontFamily
++          }
++
++          Row {
++            id: chargeLimitRow
++            width: parent.width
++            spacing: Style.space(6)
++
++            readonly property real cellWidth: (width - spacing * 2) / 3
++
++            Repeater {
++              model: root.chargeLimitOptions
++
++              Button {
++                required property var modelData
++                width: chargeLimitRow.cellWidth
++                iconText: modelData.icon
++                iconSize: Style.font.title
++                text: modelData.label
++                fontSize: Style.font.bodySmall
++                foreground: root.bar.foreground
++                fontFamily: root.bar.fontFamily
++                horizontalPadding: Style.spacing.controlPaddingX
++                verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
++                bordered: true
++                active: root.chargeLimit === modelData.value
++                onClicked: root.setChargeLimit(modelData.value)
++              }
++            }
++          }
++        }
+ 
+         // ---------- Power profile picker ----------
+         PanelSeparator {
